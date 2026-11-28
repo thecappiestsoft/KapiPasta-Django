@@ -8,11 +8,11 @@ const HATS = {
   cleric: '<ellipse cx="96" cy="14" rx="20" ry="5.5" fill="none" stroke="#f2c14e" stroke-width="3.2"/><ellipse cx="96" cy="14" rx="20" ry="5.5" fill="none" stroke="#fff3c4" stroke-width="1" opacity=".8"/>'
 };
 // klimaty KapiPasta - Django
-HATS.informatyk = '<path d="M74 36 Q94 -2 121 32" stroke="#2b2f36" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="76" cy="38" r="7" fill="#3574f0"/><circle cx="76" cy="38" r="3.5" fill="#2b2f36"/>';
-HATS.lekarz = '<path d="M75 27 Q96 2 120 24 L118 31 Q96 18 77 33 Z" fill="#ffffff" stroke="#b0bec5" stroke-width="1.2"/><rect x="93" y="12" width="8" height="2.6" fill="#e5534b"/><rect x="95.7" y="9.3" width="2.6" height="8" fill="#e5534b"/>';
-HATS.sprzedawca = '<path d="M75 29 Q96 4 119 26 Z" fill="#e5534b"/><path d="M111 24 Q128 23 132 30 Q119 30 108 28 Z" fill="#a62a24"/><circle cx="97" cy="10" r="2.6" fill="#a62a24"/>';
+HATS.informatyk = '<path d="M82 25 Q97 13 114 31" stroke="#2b2f36" stroke-width="4.5" fill="none" stroke-linecap="round"/>';
+HATS.lekarz = '<path d="M76 34 Q94 10 113 30 L111 35 Q94 24 78 38 Z" fill="#ffffff" stroke="#b0bec5" stroke-width="1.2"/><rect x="91" y="24.9" width="6" height="2.2" fill="#e5534b"/><rect x="92.9" y="23" width="2.2" height="6" fill="#e5534b"/>';
+HATS.sprzedawca = '<path d="M76 34 Q95 8 114 31 Z" fill="#e5534b"/><path d="M108 30 Q126 28 131 35 Q118 35 106 33 Z" fill="#a62a24"/><circle cx="95" cy="19" r="2.6" fill="#a62a24"/>';
 const EXTRA = {
-  informatyk: '<path d="M76 45 Q84 64 103 61" stroke="#2b2f36" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="104" cy="61" r="3" fill="#2b2f36"/>',
+  informatyk: '<circle cx="82" cy="30" r="7.5" fill="#3574f0"/><circle cx="82" cy="30" r="3.8" fill="#2b2f36"/><path d="M80 37 Q84 60 103 60" stroke="#2b2f36" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="104" cy="60" r="3" fill="#2b2f36"/>',
   lekarz: '<path d="M82 62 Q90 82 104 76 Q113 72 111 63" stroke="#455a64" stroke-width="2.2" fill="none"/><circle cx="104" cy="78" r="3.8" fill="#90a4ae" stroke="#455a64" stroke-width="1"/>',
   sprzedawca: '<rect x="68" y="62" width="18" height="10" rx="2" fill="#fff" stroke="#e5534b" stroke-width="1.2"/><text x="70" y="69.5" font-size="5.5" font-family="Arial" font-weight="700" fill="#333">KAPI</text>',
 };
