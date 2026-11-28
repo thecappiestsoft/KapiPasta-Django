@@ -1,0 +1,23 @@
+name: Verify course content
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: KapiDjango engine regression test
+        run: python3 python/tests/test_engine.py
+      - name: Run every example, quiz, solution and check (PL + EN) and compare js/data
+        run: node tools/build.js --check
+      - name: Single-file build
+        run: node tools/bundle.js
