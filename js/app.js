@@ -525,7 +525,7 @@ function frame(inner) {
   <button class="${V.view === 'teacher' ? 'on' : ''}" data-act="go" data-a="teacher" title="${tr('teacher')}">🧑‍🏫</button>
   <button data-act="settings" title="${tr('settings')}">⚙️</button>
  </nav>${tree}` : ''}${main}${kapi}</div>`;
-  return `<div id="ide">${titlebar}${vsTool}${ws}${statusHtml()}<footer>${tr('footer')}</footer></div>`;
+  return `<div id="ide">${titlebar}${vsTool}${ws}${statusHtml()}<footer><a href="https://cappysoft.pl" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">${tr('footer')}</a></footer></div>`;
 }
 function statusHtml() {
   const lv = levelOf(S.xp);
