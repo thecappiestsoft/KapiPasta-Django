@@ -93,7 +93,7 @@ function teacherView() {
   let list = Object.entries(T.students).map(([k, o]) => ({ k, o, s: stuStats(o) }));
   const classes = [...new Set(list.map(x => x.o.cls || '—'))].sort();
   if (TV.filter) list = list.filter(x => (x.o.cls || '—') === TV.filter);
-  const key = { name: x => (x.o.name || '').toLowerCase(), cls: x => x.o.cls || '', stage: x => x.o.stage, lv: x => x.o.xp, xp: x => x.o.xp, prog: x => x.s.p, acc: x => x.s.acc, time: x => x.s.sec, away: x => x.s.away, clip: x => x.s.clipP * 1e4 + x.s.clipC, app: x => x.s.appSec, leaves: x => x.s.leaves, last: x => x.o.ts }[TV.sort] || (x => x.o.xp);
+  const key = { name: x => (x.o.name || '').toLowerCase(), cls: x => x.o.cls || '', stage: x => x.o.stage, lv: x => x.o.xp, xp: x => x.o.xp, prog: x => x.s.p, acc: x => x.s.acc, time: x => x.s.sec, away: x => x.s.away, clip: x => x.s.clipAP * 1e4 + x.s.clipAC, app: x => x.s.appSec, leaves: x => x.s.leaves, last: x => x.o.ts }[TV.sort] || (x => x.o.xp);
   list.sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * TV.dir);
   const avg = f => list.length ? list.reduce((a, x) => a + f(x), 0) / list.length : 0;
   const th = (k, n) => `<th data-act="tsort" data-a="${k}">${n}${TV.sort === k ? (TV.dir < 0 ? ' ▼' : ' ▲') : ''}</th>`;
@@ -148,8 +148,8 @@ async function addStudentCodes(texts) {
 }
 async function teacherFiles(files) { const texts = []; for (const f of files) texts.push(await f.text()); addStudentCodes(texts); }
 function csvExport() {
-  const C = course(); const rows = [['name', 'class', 'stage', 'level', 'xp', 'tasks_done', 'tasks_total', 'progress_%', 'first_try_%', 'app_min', 'left_app_total', 'left_app_total_min', 'time_min', 'left_app', 'away_min', 'copy_count', 'paste_count', 'streak', 'badges', 'last_export', ...C.flatMap((ch, i) => [`ch${i + 1}_%`, `ch${i + 1}_grade`])]];
-  Object.values(T.students).forEach(o => { const s = stuStats(o); rows.push([o.name, o.cls || '', o.stage, s.lv, o.xp, s.d, s.n, Math.round(s.p * 100), Math.round(s.acc * 100), Math.round(s.appSec / 6) / 10, s.leaves, Math.round(s.leaveSec / 6) / 10, Math.round(s.sec / 6) / 10, s.away, Math.round(s.awaySec / 6) / 10, s.clipC, s.clipP, o.streak || 0, (o.badges || []).length, new Date(o.ts).toISOString().slice(0, 10), ...s.chs.flatMap(p => [Math.round(p * 100), tGrade(p) || ''])]); });
+  const C = course(); const rows = [['name', 'class', 'stage', 'level', 'xp', 'tasks_done', 'tasks_total', 'progress_%', 'first_try_%', 'app_min', 'left_app_total', 'left_app_total_min', 'time_min', 'left_app', 'away_min', 'copy_total', 'paste_total', 'copy_in_tasks', 'paste_in_tasks', 'streak', 'badges', 'last_export', ...C.flatMap((ch, i) => [`ch${i + 1}_%`, `ch${i + 1}_grade`])]];
+  Object.values(T.students).forEach(o => { const s = stuStats(o); rows.push([o.name, o.cls || '', o.stage, s.lv, o.xp, s.d, s.n, Math.round(s.p * 100), Math.round(s.acc * 100), Math.round(s.appSec / 6) / 10, s.leaves, Math.round(s.leaveSec / 6) / 10, Math.round(s.sec / 6) / 10, s.away, Math.round(s.awaySec / 6) / 10, s.clipAC, s.clipAP, s.clipC, s.clipP, o.streak || 0, (o.badges || []).length, new Date(o.ts).toISOString().slice(0, 10), ...s.chs.flatMap(p => [Math.round(p * 100), tGrade(p) || ''])]); });
   return '﻿' + rows.map(r => r.map(v => /[;"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(';')).join('\n');
 }
 async function teacherAct(act, a, el) {
@@ -181,8 +181,9 @@ document.addEventListener('dragleave', e => { const d = e.target.closest && e.ta
 document.addEventListener('drop', e => { const d = e.target.closest && e.target.closest('#tdrop'); if (d) { e.preventDefault(); d.classList.remove('over'); teacherFiles(e.dataTransfer.files); } });
 
 /* copy / paste during tasks (o.clip: { taskId: [copies, pastes] }) */
-function clipStats(o) { let clipC = 0, clipP = 0; for (const id in (o.clip || {})) { clipC += o.clip[id][0] || 0; clipP += o.clip[id][1] || 0; } return { clipC, clipP }; }
+function clipStats(o) { let clipC = 0, clipP = 0; for (const id in (o.clip || {})) { clipC += o.clip[id][0] || 0; clipP += o.clip[id][1] || 0; } const A = o.clipA || []; return { clipC, clipP, clipAC: A[0] || 0, clipAP: A[1] || 0 }; }
 const clipTxt = (c, p) => (c || p) ? `${c} / ${p ? `<b style="color:var(--bad)">${p}</b>` : 0}` : '0';
-const clipCell = s => `<td title="${esc(tr('tClip'))}">${clipTxt(s.clipC, s.clipP)}</td>`;
-const clipTile = s => `<div class="stat" title="${esc(tr('tClip'))}"><div class="l">📋 ${tr('clipCnt')}</div><div class="v">${clipTxt(s.clipC, s.clipP)}</div></div>`;
+const clipBoth = s => clipTxt(s.clipAC, s.clipAP) + (s.clipC || s.clipP ? ` <small class="muted">(${clipTxt(s.clipC, s.clipP)})</small>` : '');
+const clipCell = s => `<td title="${esc(tr('tClip'))}">${clipBoth(s)}</td>`;
+const clipTile = s => `<div class="stat" title="${esc(tr('tClip'))}"><div class="l">📋 ${tr('clipCnt')}</div><div class="v">${clipBoth(s)}</div></div>`;
 function clipLes(o, L) { let c = 0, p = 0; L.tasks.forEach(t => { const a = (o.clip || {})[t.id]; if (a) { c += a[0] || 0; p += a[1] || 0; } }); return (c || p) ? clipTxt(c, p) : ''; }
