@@ -728,7 +728,7 @@ function doneView(L) {
 }
 function finishLesson() {
   const L = course()[V.ci].lessons[V.li], ts = stageTasks(L);
-  if (ts.every(t => S.done[t.id] && S.done[t.id].ok)) { const stars = starsFor(ts, S.done).stars; S.stars[L.id] = Math.max(S.stars[L.id] || 0, stars); checkBadges(); save(); V.phase = 'done'; confetti(); beep('lvl'); kapiSay(pick(tr('correct')), 'wow'); }
+  if (ts.every(t => S.done[t.id] && S.done[t.id].ok)) { const stars = starsFor(ts, S.done).stars; S.stars[L.id] = Math.max(S.stars[L.id] || 0, stars); checkBadges(); save(); V.phase = 'done'; confetti(); beep('lvl'); kapiSay(pick(tr(starsFor(ts, S.done).perfect ? 'correct' : 'lessonDone')), 'wow'); }
   else { V.ti = firstUndone(L); }
   renderMain(); scrollTop();
 }
@@ -939,7 +939,9 @@ function afterRender() {
 }
 
 /* ===== answer handlers ===== */
-function good(t, A) { A.xp = award(t); A.right = true; A.praise = pick(tr('correct')); kapiSay(`<b>${A.praise}</b>${A.xp ? ` +${A.xp} XP` : ''}`, 'happy'); if (A.xp) confetti(25); }
+/* praise depends on how the task went: 'Flawless!' only for the first try, otherwise praise for not giving up */
+function praiseFor(t, prev = {}) { const d = S.done[t.id] || {}; return pick(tr(d.first ? 'correct' : (prev.revealed || d.rv) ? 'correctShown' : 'correctRetry')); }
+function good(t, A) { const prev = Object.assign({}, S.done[t.id]); A.xp = award(t); A.right = true; A.praise = praiseFor(t, prev); kapiSay(`<b>${A.praise}</b>${A.xp ? ` +${A.xp} XP` : ''}`, 'happy'); if (A.xp) confetti(25); }
 function bad(t, A, msg) { fail(t); A.badMsg = msg || pick(tr('wrong')); kapiSay(A.badMsg + (sec(t).why && (S.done[t.id].tries >= 2) ? '<br><small>' + sec(t).why + '</small>' : ''), 'sad'); }
 function quizAnswer(oi) { const t = curTask(), A = V.ans[t.id]; if (isRightOpt(t, oi)) { A.badMsg = null; good(t, A); } else { A.wrong = (A.wrong || []).concat(oi); bad(t, A); } renderMain(); }
 function fillCheck() {
