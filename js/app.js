@@ -1,10 +1,10 @@
 /* ================= KapiPasta - Django ================= */
 const LS = 'djkapi-v1', LST = 'djkapi-teacher-v1';
 const DEF = { onboarded: false, name: '', cls: '', stage: 1, theme: 'informatyk', ide: 'pycharm', mode: null, lang: 'pl', sound: true, unlockedCh: [], grades: null,
-  xp: 0, done: {}, stars: {}, badges: {}, streak: { last: '', n: 0 }, today: { d: '', xp: 0 }, combo: 0, bestCombo: 0, codeRuns: 0, sbRuns: 0, drafts: {}, proofs: {}, time: {}, away: {}, created: 0, lastSeen: 0 };
+  xp: 0, done: {}, stars: {}, badges: {}, streak: { last: '', n: 0 }, today: { d: '', xp: 0 }, combo: 0, bestCombo: 0, codeRuns: 0, sbRuns: 0, drafts: {}, proofs: {}, time: {}, away: {}, appMs: 0, leaves: 0, leaveMs: 0, created: 0, lastSeen: 0 };
 function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
-let S = Object.assign({}, DEF, lsGet(LS) || {});
+let S = Object.assign(JSON.parse(JSON.stringify(DEF)), lsGet(LS) || {});
 const THEMES = ['informatyk', 'lekarz', 'sprzedawca'];
 const THICO = { informatyk: '💻', lekarz: '🩺', sprzedawca: '🛒' };
 if (!THEMES.includes(S.theme)) S.theme = 'informatyk';
@@ -59,23 +59,66 @@ function timeTick(id) {
   if (TT.id && !(S.done[TT.id] && S.done[TT.id].ok)) { S.time = S.time || {}; S.time[TT.id] = (S.time[TT.id] || 0) + Math.min(now - TT.since, TT_CAP); }
   TT.id = id && !(S.done[id] && S.done[id].ok) ? id : null; TT.since = now;
 }
+// live time of the task on screen (saved time + the current stretch, same 10-min cap as timeTick)
+function liveSec(id) { let ms = (S.time || {})[id] || 0; if (TT.id === id && !document.hidden) ms += Math.min(Date.now() - TT.since, TT_CAP); return Math.floor(ms / 1000); }
+setInterval(() => { const el = document.getElementById('ttimer'); if (!el) return; const id = el.dataset.id; if (S.done[id] && S.done[id].ok) return; el.textContent = '⏱ ' + fmtDur(liveSec(id)); el.classList.toggle('paused', TT.id !== id); }, 1000);
 function taskSec(id) { const d = S.done[id]; if (d && d.sec !== undefined) return d.sec; return Math.round(((S.time || {})[id] || 0) / 1000); }
 function fmtDur(sec) { sec = Math.round(sec || 0); if (sec < 60) return sec + ' s'; const m = Math.floor(sec / 60); if (m < 60) return m + ' min' + (sec % 60 && m < 10 ? ' ' + (sec % 60) + ' s' : ''); return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min'; }
+/* whole-app counters: active time in the app (tab visible, window focused, some input in the last 5 min)
+   and every time the student leaves the app (other tab, other window, minimised) – shown in the status bar,
+   on the start page and in the profile, saved in the progress file for the teacher */
+const APP = { since: 0, lastInput: Date.now(), out: 0 };
+const APP_IDLE = 5 * 60 * 1000;
+const inPreview = () => { const a = document.activeElement; return !!(a && a.tagName === 'IFRAME' && a.classList.contains('pv-frame')); };
+const appActive = () => !document.hidden && (document.hasFocus() || inPreview()) && S.onboarded;
+function appTick() {
+  const now = Date.now();
+  if (APP.since) { const until = Math.min(now, APP.lastInput + APP_IDLE); if (until > APP.since) S.appMs = (S.appMs || 0) + (until - APP.since); }
+  APP.since = appActive() && now - APP.lastInput < APP_IDLE ? now : 0;
+}
+function appLeft() { appTick(); APP.since = 0; if (APP.out || !S.onboarded) return; APP.out = Date.now(); S.leaves = (S.leaves || 0) + 1; save(); liveCounters(); }
+function appBack() {
+  if (!appActive()) return;
+  if (APP.out) {
+    const ms = Math.min(Date.now() - APP.out, 4 * 3600 * 1000); S.leaveMs = (S.leaveMs || 0) + ms; APP.out = 0; save();
+    // Kapi tells the student right away that the exit was recorded
+    const t = AWAY_TASK; AWAY_TASK = null;
+    let msg = tr('kapiLeft', { n: S.leaves || 0, t: fmtDur(ms / 1000) });
+    if (t) msg += '<br>' + tr('awayNote', { n: t.n });
+    kapiSay('👀 ' + msg, 'think'); liveCounters();
+  }
+  APP.lastInput = Date.now(); appTick();
+}
+/* update every counter on screen at once (status bar, start page, profile, task chips) – no re-render, no reload needed */
+function liveCounters() {
+  const set = (sel, txt) => document.querySelectorAll(sel).forEach(e => { e.textContent = txt; });
+  set('[data-cnt=leaves]', String(S.leaves || 0)); set('[data-cnt=apptime]', fmtDur(appSecNow()));
+  set('[data-cnt=away]', String(Object.values(S.away || {}).reduce((x, a) => x + a.n, 0)));
+  const lv = document.getElementById('appleaves'); if (lv) lv.textContent = '🚪 ' + (S.leaves || 0);
+  const tm = document.getElementById('ttimer');
+  if (tm) { const n = awayOf(tm.dataset.id).n; let c = document.getElementById('tawaychip'); if (n) { if (!c) { c = document.createElement('span'); c.id = 'tawaychip'; c.className = 'chip'; c.title = tr('awayLive'); tm.after(c); } c.textContent = '👀 ' + n; } }
+}
+['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { const idle = Date.now() - APP.lastInput >= APP_IDLE; APP.lastInput = Date.now(); if (idle || !APP.since) appTick(); }, { passive: true, capture: true }));
+const appSecNow = () => Math.floor(((S.appMs || 0) + (APP.since ? Math.max(0, Math.min(Date.now(), APP.lastInput + APP_IDLE) - APP.since) : 0)) / 1000);
+setInterval(() => { appTick(); const el = document.getElementById('apptime'); if (el) el.textContent = '🕒 ' + fmtDur(appSecNow()); document.querySelectorAll('[data-cnt=apptime]').forEach(e => { e.textContent = fmtDur(appSecNow()); }); }, 1000);
+setInterval(save, 30000);
 /* leaving the app during a task */
 const AW = { id: null, since: 0 };
+let AWAY_TASK = null; // the task left during the last exit (for Kapi's message)
 function taskOnScreen() { const t = V.view === 'lesson' && V.phase === 'tasks' && typeof curTask === 'function' ? curTask() : null; return t && !(S.done[t.id] && S.done[t.id].ok) ? t : null; }
-function goneAway() { if (AW.id) return; const t = taskOnScreen(); timeTick(null); if (!t) return; AW.id = t.id; AW.since = Date.now(); S.away = S.away || {}; const a = S.away[t.id] || (S.away[t.id] = { n: 0, ms: 0 }); a.n++; save(); }
+function goneAway() { if (AW.id) return; const t = taskOnScreen(); timeTick(null); if (!t) return; AW.id = t.id; AW.since = Date.now(); S.away = S.away || {}; const a = S.away[t.id] || (S.away[t.id] = { n: 0, ms: 0 }); a.n++; AWAY_TASK = { id: t.id, n: a.n }; save(); liveCounters(); }
 function cameBack() {
   if (document.hidden || !document.hasFocus()) return;
-  if (AW.id) { const a = (S.away || {})[AW.id]; if (a) a.ms += Math.min(Date.now() - AW.since, 4 * 3600 * 1000); const t = taskOnScreen(); if (t && t.id === AW.id) toast('👀 ' + tr('awayNote', { n: a ? a.n : 1 }), 4000); AW.id = null; save(); }
+  if (AW.id) { const a = (S.away || {})[AW.id]; if (a) a.ms += Math.min(Date.now() - AW.since, 4 * 3600 * 1000); AW.id = null; save(); }
   const t = taskOnScreen(); timeTick(t ? t.id : null);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) goneAway(); else cameBack(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { goneAway(); appLeft(); } else { cameBack(); appBack(); } });
 // a click inside the live preview (iframe) moves the focus there – that is not leaving the app
-window.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME' && a.classList.contains('pv-frame')) return; if (!document.hasFocus()) goneAway(); }, 150));
-window.addEventListener('focus', cameBack);
+window.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME' && a.classList.contains('pv-frame')) return; if (!document.hasFocus()) { goneAway(); appLeft(); } }, 150));
+window.addEventListener('focus', () => { cameBack(); appBack(); });
+setTimeout(appBack, 0);
 function awayOf(id) { const a = (S.away || {})[id]; return a ? { n: a.n, sec: Math.round(a.ms / 1000) } : { n: 0, sec: 0 }; }
-window.addEventListener('pagehide', () => { timeTick(null); save(); });
+window.addEventListener('pagehide', () => { timeTick(null); appTick(); save(); });
 function lessonProg(L) { const ts = stageTasks(L); const d = ts.filter(t => S.done[t.id] && S.done[t.id].ok).length; return { d, n: ts.length }; }
 function chapStars(ch) { const ts = ch.lessons.flatMap(L => stageTasks(L)); const st = starsFor(ts, S.done); return st.d ? st : null; }
 function chapGradeHtml(ch, withNum) { const st = chapStars(ch); if (!st) return ''; return `<span class="stars ${st.grade === 6 ? 'max' : ''}" title="${esc(tr('chapGradeTip', { g: st.grade, d: st.d, n: st.n, p: Math.round(st.d / st.n * 100) }))}">${starRow(st.grade)}${withNum ? ` <b class="gnum">${st.grade}</b>` : ''}${st.perfect ? perfectIco() : ''}</span>`; }
@@ -535,6 +578,8 @@ function statusHtml() {
  ${S.onboarded ? `<span class="it">⭐ ${tr('level')} ${lv.lv} · ${esc(lvTitle(lv.lv))}</span>
  <span class="it"><span class="xpbar"><i style="width:${Math.round(lv.cur / lv.need * 100)}%"></i></span> ${S.xp} XP</span>
  <span class="it">🔥 ${S.streak.n}</span>
+ <span class="it" id="apptime" title="${esc(tr('appTime'))}">🕒 ${fmtDur(appSecNow())}</span>
+ <span class="it" id="appleaves" title="${esc(tr('appLeaves'))}">🚪 ${S.leaves || 0}</span>
  <span class="it">🎯 ${tr('daily')} ${Math.min(S.today.d === todayStr() ? S.today.xp : 0, 50)}/50</span>` : ''}
  <span class="tb-sp"></span><span class="it desk-only rt" title="${tr('rtNote')}">⚙ ${tr('rtReady')}</span><span class="it desk-only">UTF-8</span><span class="it desk-only">LF</span><span class="it desk-only">4 spaces</span><span class="it desk-only">Python 3.12 (venv)</span>
 </div>`;
@@ -599,6 +644,8 @@ ${next ? `<div class="row-btns"><button class="btn pri" data-act="lesson" data-a
  <div class="stat"><div class="l">💎 XP</div><div class="v">${S.xp}</div></div>
  <div class="stat"><div class="l">🔥 ${tr('streak')}</div><div class="v">${S.streak.n}</div></div>
  <div class="stat"><div class="l">🏅 ${tr('badges')}</div><div class="v">${Object.keys(S.badges).length}</div></div>
+ <div class="stat" title="${esc(tr('appTimeD'))}"><div class="l">🕒 ${tr('appTime')}</div><div class="v" data-cnt="apptime">${fmtDur(appSecNow())}</div></div>
+ <div class="stat" title="${esc(tr('appLeavesD'))}"><div class="l">🚪 ${tr('appLeaves')}</div><div class="v" data-cnt="leaves">${S.leaves || 0}</div></div>
 </div>
 <div class="quick">
  <button class="qk" data-act="go" data-a="sandbox"><span class="e">🏖️</span><span><b>${tr('sandbox')}</b><small>${tr('sandboxD')}</small></span></button>
@@ -664,7 +711,7 @@ function curFiles(t) { const d = S.drafts[t.id]; if (d && typeof d === 'object')
 function taskView(t, ts) {
   const A = V.ans[t.id] || (V.ans[t.id] = {});
   const done = S.done[t.id] && S.done[t.id].ok;
-  let h = `<div class="task"><div class="qh">${typeChip(t)}<span class="chip">${tr('q', { i: V.ti + 1, n: ts.length })}</span><span class="chip">${'●'.repeat(t.l)}${'○'.repeat(3 - t.l)}</span>${done ? `<span class="chip" style="color:var(--ok)">✔</span>${taskSec(t.id) ? `<span class="chip" title="${esc(tr('timeSpent'))}">⏱ ${fmtDur(taskSec(t.id))}</span>` : ''}` : ''}</div><div class="qt">${t.q}</div>`;
+  let h = `<div class="task"><div class="qh">${typeChip(t)}<span class="chip">${tr('q', { i: V.ti + 1, n: ts.length })}</span><span class="chip">${'●'.repeat(t.l)}${'○'.repeat(3 - t.l)}</span>${done ? `<span class="chip" style="color:var(--ok)">✔</span>${taskSec(t.id) ? `<span class="chip" title="${esc(tr('timeSpent'))}">⏱ ${fmtDur(taskSec(t.id))}</span>` : ''}` : `<span class="chip ttimer" id="ttimer" data-id="${t.id}" title="${esc(tr('timeLive'))}">⏱ ${fmtDur(liveSec(t.id))}</span>${awayOf(t.id).n ? `<span class="chip" id="tawaychip" title="${esc(tr('awayLive'))}">👀 ${awayOf(t.id).n}</span>` : ''}`}</div><div class="qt">${t.q}</div>`;
   if (t.t === 'quiz') {
     if (t.kind === 'tpl') { h += codeBlock(t.tpl, { title: t.file || 'templates/strona.html' }); for (const [fn, src] of Object.entries(t.tplfiles || {})) h += codeBlock(src, { title: 'templates/' + fn }); h += codeBlock(`# ${tr('context')}\nreturn render(request, '${(t.file || 'templates/strona.html').replace(/^.*templates\//, '')}', ${t.ctx || '{}'})`, { title: 'views.py' }); }
     else if (t.kind === 'shell') { const fs = Object.assign({}, shownFiles(t.files, t.show)); if (t.db) fs[tr('dbFile')] = t.db; h += filesBlock(t.id, fs); h += codeBlock(t.code, { title: '>>> python manage.py shell' }); }
@@ -769,9 +816,10 @@ function profileView() {
   return `<div class="doc"><div class="crumb">// BADGES.md</div><div class="banner">${capy({ size: 120 })}<div><h1>${esc(S.name)}</h1><div class="muted">${S.cls ? esc(S.cls) + ' · ' : ''}${tr('st' + S.stage)} · ${tr('level')} ${lv.lv} ${esc(lvTitle(lv.lv))}</div></div></div>
 <h2>📊 ${tr('stats')}</h2><div class="statgrid"><div class="stat"><div class="l">💎 XP</div><div class="v">${S.xp}</div></div><div class="stat"><div class="l">✅ ${tr('tasksDone')}</div><div class="v">${st.okCount}/${total}</div></div>
 <div class="stat"><div class="l">🎯 ${tr('accuracy')}</div><div class="v">${st.okCount ? Math.round(st.first / st.okCount * 100) : 0}%</div></div><div class="stat"><div class="l">🔥 ${tr('bestCombo')}</div><div class="v">${S.bestCombo}</div></div>
-<div class="stat"><div class="l">📅 ${tr('streak')}</div><div class="v">${S.streak.n}</div></div><div class="stat"><div class="l">👀 ${tr('awayCount')}</div><div class="v">${Object.values(S.away || {}).reduce((x, a) => x + a.n, 0)}</div></div><div class="stat"><div class="l">⏱ ${tr('timeSpent')}</div><div class="v">${fmtDur(Object.keys(S.done).filter(id => S.done[id].ok).reduce((x, id) => x + taskSec(id), 0))}</div></div><div class="stat"><div class="l">▶ ${tr('codeRuns')}</div><div class="v">${S.codeRuns}</div></div></div>
+<div class="stat"><div class="l">📅 ${tr('streak')}</div><div class="v">${S.streak.n}</div></div><div class="stat"><div class="l">👀 ${tr('awayCount')}</div><div class="v" data-cnt="away">${Object.values(S.away || {}).reduce((x, a) => x + a.n, 0)}</div></div><div class="stat"><div class="l">⏱ ${tr('timeSpent')}</div><div class="v">${fmtDur(Object.keys(S.done).filter(id => S.done[id].ok).reduce((x, id) => x + taskSec(id), 0))}</div></div><div class="stat"><div class="l">▶ ${tr('codeRuns')}</div><div class="v">${S.codeRuns}</div></div></div>
+<div class="statgrid" style="margin-top:10px"><div class="stat"><div class="l">🕒 ${tr('appTime')}</div><div class="v" data-cnt="apptime">${fmtDur(appSecNow())}</div></div><div class="stat"><div class="l">🚪 ${tr('appLeaves')}</div><div class="v"><span data-cnt="leaves">${S.leaves || 0}</span>${S.leaveMs ? ` <small class="muted">(${fmtDur(S.leaveMs / 1000)})</small>` : ''}</div></div></div>
 <p class="muted" style="font-size:12px">ℹ️ ${tr('awayInfo')}</p><h2>📝 ${tr('chapGrades')}</h2>${S.grades ? `<p class="muted" style="font-size:12px">📝 ${tr('gradesFromCode', { list: [2, 3, 4, 5, 6].map(g => `${g}: ${Math.round(S.grades[g - 1] * 100)}%`).join(' · ') })}</p>` : ''}<div class="grades">${course().map((ch, i) => `<div><span>${chIcon(ch)} ${i + 1}. ${esc(chName(ch))}</span>${chapGradeHtml(ch, true) || '<span class="muted">—</span>'}</div>`).join('')}</div><h2>🏅 ${tr('badges')}</h2><div class="badges">${list.map(b => `<div class="badge ${b.ok ? '' : 'off'}"><div class="bi">${b.ico}</div><b>${esc(b.n)}</b><small>${esc(b.d)}</small></div>`).join('')}</div>
-<div class="row-btns" style="margin-top:18px"><button class="btn pri" data-act="progress">💾 ${tr('progress')}</button></div></div>`;
+<div class="row-btns" style="margin-top:18px"><button class="btn pri" data-act="progress">💾 ${tr('progress')}</button><button class=\"btn\" style=\"color:var(--bad)\" data-act=\"resetall\">🗑️ ${tr('resetProg')}</button></div></div>`;
 }
 
 /* ===== modal ===== */
@@ -869,7 +917,7 @@ document.addEventListener('click', async e => {
     case 'sbreset': if (SB.mode === 'py') SB.pyfiles = null; else { SB.files = null; SB.server = false; delete RS.sb; delete RS.sbt; } SB.ftab = null; SB.run = false; renderMain(); break;
     case 'sbnewfile': { const n = (prompt(tr('newFileQ'), SB.mode === 'py' ? 'pomocnik.py' : 'sklep/templates/sklep/strona.html') || '').trim(); if (n && /^[\w./-]+\.(py|html|css|txt|json|csv|md)$/.test(n) && !n.includes('..')) { syncEditor(); const f = sbFiles(); if (!(n in f)) f[n] = /\.html$/.test(n) ? '<h1></h1>\n' : ''; SB.ftab = n; renderMain(); } break; }
     case 'progress': progressModal(); break;
-    case 'resetall': confirmBox(tr('resetQ'), () => { const keep = { lang: S.lang, mode: S.mode, theme: S.theme, ide: S.ide }; S = Object.assign({}, DEF, keep); window.S = S; save(); V.view = 'welcome'; V.tabs = []; render(); }); break;
+    case 'resetall': confirmBox(tr('resetQ'), () => { APP.since = 0; APP.out = 0; const keep = { lang: S.lang, mode: S.mode, theme: S.theme, ide: S.ide }; S = Object.assign(JSON.parse(JSON.stringify(DEF)), keep); window.S = S; save(); V.view = 'welcome'; V.tabs = []; render(); }); break;
     case 'copy': copyText(el.dataset.src ? document.getElementById(el.dataset.src).textContent : ''); el.textContent = '✔ ' + tr('copied'); break;
     case 'dl': downloadProgress(); break;
     case 'pickfile': document.getElementById(a).click(); break;
@@ -1002,7 +1050,7 @@ async function zip(b, mode) { const st = mode === 'c' ? new CompressionStream('d
 function payload() {
   const done = {}; for (const id in S.done) { const d = S.done[id]; done[id] = [d.ok ? 1 : 0, d.first ? 1 : 0, d.tries || 0, d.ok ? taskSec(id) : Math.round(((S.time || {})[id] || 0) / 1000), awayOf(id).n, awayOf(id).sec]; }
   const proof = {}; for (const id in (S.proofs || {})) if (S.done[id] && S.done[id].ok) proof[id] = S.proofs[id];
-  return { app: 'djkapi', v: 1, name: S.name, cls: S.cls, stage: S.stage, xp: S.xp, done, stars: S.stars, badges: Object.keys(S.badges), streak: S.streak.n, bestCombo: S.bestCombo, codeRuns: S.codeRuns, proof, created: S.created, ts: Date.now(), lang: S.lang, theme: S.theme, ide: S.ide };
+  return { app: 'djkapi', v: 1, name: S.name, cls: S.cls, stage: S.stage, xp: S.xp, done, stars: S.stars, badges: Object.keys(S.badges), streak: S.streak.n, appt: [Math.round(appSecNow()), S.leaves || 0, Math.round((S.leaveMs || 0) / 1000)], bestCombo: S.bestCombo, codeRuns: S.codeRuns, proof, created: S.created, ts: Date.now(), lang: S.lang, theme: S.theme, ide: S.ide };
 }
 async function encodeProgress(obj) {
   const json = JSON.stringify(obj); const sum = fnv(SALT + json); let bytes = new TextEncoder().encode(json); let fl = 'p';
@@ -1036,7 +1084,8 @@ async function progressModal() {
 ${canSave() ? '' : `<p class="muted" style="font-size:12px">${tr('dlNo')}</p>`}<div class="codeout" id="pcode">${esc(code)}</div>
 <h3 style="margin-top:18px">📥 ${tr('impTitle')}</h3><p class="muted">${tr('impDesc')}</p>
 <input type="file" id="impfile" accept=".txt,.kapi,text/plain" hidden><div class="row-btns"><button class="btn" data-act="pickfile" data-a="impfile">${tr('pickFile')}</button></div>
-<textarea class="inp" id="impta" placeholder="${tr('pasteCode')}"></textarea><div class="row-btns"><button class="btn pri" data-act="impcode">${tr('load')}</button></div></div>`);
+<textarea class="inp" id="impta" placeholder="${tr('pasteCode')}"></textarea><div class="row-btns"><button class="btn pri" data-act="impcode">${tr('load')}</button></div>
+<h3 style="margin-top:18px">🗑️ ${tr('resetProg')}</h3><p class="muted">${tr('resetD')}</p><div class="row-btns"><button class="btn" style="color:var(--bad)" data-act="resetall">🗑️ ${tr('resetProg')}</button></div></div>`);
 }
 async function downloadProgress() { if (!canSave()) return; try { await saveFile(fileName(), window._PF); toast('✔ ' + tr('saved')); } catch (e) { if (e && (e.code === 'unavailable' || e.code === 'not_granted')) { DL = null; progressModal(); } } }
 function copyText(s) { const done = () => toast('📋 ' + tr('copied')); try { navigator.clipboard.writeText(s).then(done, () => fallbackCopy(s)); } catch (e) { fallbackCopy(s); } }
@@ -1046,7 +1095,7 @@ async function importStudentText(text) {
   confirmBox(tr('impQ', { name: esc(o.name), xp: o.xp }), () => {
     const done = {}, time = {}, away = {}; for (const id in o.done) { const d = o.done[id]; done[id] = { ok: d[0], first: d[1], tries: d[2] }; if (d[3] !== undefined) { if (d[0]) done[id].sec = d[3]; time[id] = d[3] * 1000; } if (d[4]) away[id] = { n: d[4], ms: (d[5] || 0) * 1000 }; }
     Object.assign(S, { name: o.name, cls: o.cls || '', stage: normStage(o.stage), xp: o.xp, done, stars: o.stars || {}, bestCombo: o.bestCombo || 0, codeRuns: o.codeRuns || 0, onboarded: true });
-    S.proofs = o.proof || {}; S.time = time; S.away = away; S.badges = {}; (o.badges || []).forEach(b => S.badges[b] = Date.now()); S.streak = { last: todayStr(), n: o.streak || 1 };
+    S.proofs = o.proof || {}; S.time = time; S.away = away; S.appMs = ((o.appt || [])[0] || 0) * 1000; S.leaves = (o.appt || [])[1] || 0; S.leaveMs = ((o.appt || [])[2] || 0) * 1000; APP.since = 0; S.badges = {}; (o.badges || []).forEach(b => S.badges[b] = Date.now()); S.streak = { last: todayStr(), n: o.streak || 1 };
     save(); render(); confetti(); toast('✔ ' + tr('impOk'));
   });
 }
