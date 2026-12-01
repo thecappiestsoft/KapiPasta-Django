@@ -116,6 +116,10 @@ function onClip(e, kind) {
 document.addEventListener('copy', e => onClip(e, 'c'), true);
 document.addEventListener('cut', e => onClip(e, 'c'), true);
 document.addEventListener('paste', e => onClip(e, 'p'), true);
+// previews in frames (same origin): their copy/paste events do not reach this document, so hook them too
+function clipHookFrame(f) { try { const d = f.contentDocument; if (!d || d.__clipHook) return; d.__clipHook = 1; d.addEventListener('copy', e => onClip(e, 'c'), true); d.addEventListener('cut', e => onClip(e, 'c'), true); d.addEventListener('paste', e => onClip(e, 'p'), true); } catch (e) { /* other origin */ } }
+document.addEventListener('load', e => { if (e.target && e.target.tagName === 'IFRAME') clipHookFrame(e.target); }, true);
+setInterval(() => document.querySelectorAll('iframe').forEach(clipHookFrame), 1000);
 function clipLive() {
   document.querySelectorAll('[data-cnt=clip]').forEach(e => { e.innerHTML = clipHtml(); });
   const sb = document.getElementById('appclip'); if (sb) { const a = clipAll(); sb.textContent = '📋 ' + a.c + '/' + a.p; }
