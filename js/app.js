@@ -1,7 +1,7 @@
 /* ================= KapiPasta - Django ================= */
 const LS = 'djkapi-v1', LST = 'djkapi-teacher-v1';
 const DEF = { onboarded: false, name: '', cls: '', stage: 1, theme: 'informatyk', ide: 'pycharm', mode: null, lang: 'pl', sound: true, unlockedCh: [], grades: null,
-  xp: 0, done: {}, stars: {}, badges: {}, streak: { last: '', n: 0 }, today: { d: '', xp: 0 }, combo: 0, bestCombo: 0, codeRuns: 0, sbRuns: 0, drafts: {}, proofs: {}, time: {}, away: {}, appMs: 0, leaves: 0, leaveMs: 0, created: 0, lastSeen: 0 };
+  xp: 0, done: {}, stars: {}, badges: {}, streak: { last: '', n: 0 }, today: { d: '', xp: 0 }, combo: 0, bestCombo: 0, codeRuns: 0, sbRuns: 0, drafts: {}, proofs: {}, time: {}, away: {}, appMs: 0, clip: {}, leaves: 0, leaveMs: 0, created: 0, lastSeen: 0 };
 function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
 let S = Object.assign(JSON.parse(JSON.stringify(DEF)), lsGet(LS) || {});
@@ -90,6 +90,32 @@ function appBack() {
   APP.lastInput = Date.now(); appTick();
 }
 /* update every counter on screen at once (status bar, start page, profile, task chips) – no re-render, no reload needed */
+/* copy / cut / paste during a task – Ctrl+C / Ctrl+X / Ctrl+V, the mouse menu or Shift+Insert all fire the same
+   browser events, so every way is counted. Per task, saved in the progress file and shown to the teacher.
+   The app's own "copy" buttons (progress code) do not count. */
+let CLIP_SELF = 0;
+function clipSelf(f) { CLIP_SELF = 1; try { return f(); } finally { CLIP_SELF = 0; } }
+const clipOf = id => (S.clip || {})[id] || { c: 0, p: 0 };
+const clipPack = () => Object.fromEntries(Object.entries(S.clip || {}).filter(([, x]) => x.c || x.p).map(([k, x]) => [k, [x.c, x.p]]));
+const clipUnpack = o => Object.fromEntries(Object.entries(o || {}).map(([k, a]) => [k, { c: a[0] || 0, p: a[1] || 0 }]));
+function clipTask() { if (V.view !== 'lesson' || V.phase !== 'tasks' || typeof curTask !== 'function') return null; const t = curTask(); return t && !(S.done[t.id] && S.done[t.id].ok) ? t : null; }
+function onClip(e, kind) {
+  if (CLIP_SELF || !S.onboarded || (e.target && e.target.closest && e.target.closest('#ov'))) return;
+  const t = clipTask(); if (!t) return;
+  S.clip = S.clip || {}; const x = S.clip[t.id] || (S.clip[t.id] = { c: 0, p: 0 }); x[kind]++; save(); clipChip();
+  kapiSay('📋 ' + tr(kind === 'p' ? 'kapiPaste' : 'kapiCopy', { n: x[kind] }), 'think');
+}
+document.addEventListener('copy', e => onClip(e, 'c'), true);
+document.addEventListener('cut', e => onClip(e, 'c'), true);
+document.addEventListener('paste', e => onClip(e, 'p'), true);
+function clipChip() {
+  const tm = document.getElementById('ttimer') || document.getElementById('tt'); const t = clipTask() || (typeof curTask === 'function' && V.view === 'lesson' ? curTask() : null);
+  let c = document.getElementById('tclipchip'); if (!tm || !t) return;
+  const x = clipOf(t.id); if (!x.c && !x.p) { if (c) c.remove(); return; }
+  if (!c || c.dataset.id !== t.id) { if (c) c.remove(); c = document.createElement('span'); c.id = 'tclipchip'; c.className = 'chip'; c.dataset.id = t.id; c.title = tr('clipLive'); tm.parentNode.insertBefore(c, tm.nextSibling); }
+  c.textContent = '📋 ' + x.c + ' / ' + x.p; c.style.color = x.p ? 'var(--bad)' : '';
+}
+setInterval(clipChip, 1000);
 function liveCounters() {
   const set = (sel, txt) => document.querySelectorAll(sel).forEach(e => { e.textContent = txt; });
   set('[data-cnt=leaves]', String(S.leaves || 0)); set('[data-cnt=apptime]', fmtDur(appSecNow()));
@@ -1050,7 +1076,7 @@ async function zip(b, mode) { const st = mode === 'c' ? new CompressionStream('d
 function payload() {
   const done = {}; for (const id in S.done) { const d = S.done[id]; done[id] = [d.ok ? 1 : 0, d.first ? 1 : 0, d.tries || 0, d.ok ? taskSec(id) : Math.round(((S.time || {})[id] || 0) / 1000), awayOf(id).n, awayOf(id).sec]; }
   const proof = {}; for (const id in (S.proofs || {})) if (S.done[id] && S.done[id].ok) proof[id] = S.proofs[id];
-  return { app: 'djkapi', v: 1, name: S.name, cls: S.cls, stage: S.stage, xp: S.xp, done, stars: S.stars, badges: Object.keys(S.badges), streak: S.streak.n, appt: [Math.round(appSecNow()), S.leaves || 0, Math.round((S.leaveMs || 0) / 1000)], bestCombo: S.bestCombo, codeRuns: S.codeRuns, proof, created: S.created, ts: Date.now(), lang: S.lang, theme: S.theme, ide: S.ide };
+  return { app: 'djkapi', v: 1, name: S.name, cls: S.cls, stage: S.stage, xp: S.xp, done, stars: S.stars, badges: Object.keys(S.badges), streak: S.streak.n, appt: [Math.round(appSecNow()), S.leaves || 0, Math.round((S.leaveMs || 0) / 1000)], bestCombo: S.bestCombo, codeRuns: S.codeRuns, clip: clipPack(), proof, created: S.created, ts: Date.now(), lang: S.lang, theme: S.theme, ide: S.ide };
 }
 async function encodeProgress(obj) {
   const json = JSON.stringify(obj); const sum = fnv(SALT + json); let bytes = new TextEncoder().encode(json); let fl = 'p';
@@ -1089,13 +1115,13 @@ ${canSave() ? '' : `<p class="muted" style="font-size:12px">${tr('dlNo')}</p>`}<
 }
 async function downloadProgress() { if (!canSave()) return; try { await saveFile(fileName(), window._PF); toast('✔ ' + tr('saved')); } catch (e) { if (e && (e.code === 'unavailable' || e.code === 'not_granted')) { DL = null; progressModal(); } } }
 function copyText(s) { const done = () => toast('📋 ' + tr('copied')); try { navigator.clipboard.writeText(s).then(done, () => fallbackCopy(s)); } catch (e) { fallbackCopy(s); } }
-function fallbackCopy(s) { const ta = document.createElement('textarea'); ta.value = s; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('📋 ' + tr('copied')); } catch (e) { } ta.remove(); }
+function fallbackCopy(s) { const ta = document.createElement('textarea'); ta.value = s; document.body.appendChild(ta); ta.select(); try { clipSelf(() => document.execCommand('copy')); toast('📋 ' + tr('copied')); } catch (e) { } ta.remove(); }
 async function importStudentText(text) {
   let o; try { o = await decodeProgress(text); } catch (e) { toast('⚠️ ' + tr('badCode')); return; }
   confirmBox(tr('impQ', { name: esc(o.name), xp: o.xp }), () => {
     const done = {}, time = {}, away = {}; for (const id in o.done) { const d = o.done[id]; done[id] = { ok: d[0], first: d[1], tries: d[2] }; if (d[3] !== undefined) { if (d[0]) done[id].sec = d[3]; time[id] = d[3] * 1000; } if (d[4]) away[id] = { n: d[4], ms: (d[5] || 0) * 1000 }; }
     Object.assign(S, { name: o.name, cls: o.cls || '', stage: normStage(o.stage), xp: o.xp, done, stars: o.stars || {}, bestCombo: o.bestCombo || 0, codeRuns: o.codeRuns || 0, onboarded: true });
-    S.proofs = o.proof || {}; S.time = time; S.away = away; S.appMs = ((o.appt || [])[0] || 0) * 1000; S.leaves = (o.appt || [])[1] || 0; S.leaveMs = ((o.appt || [])[2] || 0) * 1000; APP.since = 0; S.badges = {}; (o.badges || []).forEach(b => S.badges[b] = Date.now()); S.streak = { last: todayStr(), n: o.streak || 1 };
+    S.proofs = o.proof || {}; S.clip = clipUnpack(o.clip); S.time = time; S.away = away; S.appMs = ((o.appt || [])[0] || 0) * 1000; S.leaves = (o.appt || [])[1] || 0; S.leaveMs = ((o.appt || [])[2] || 0) * 1000; APP.since = 0; S.badges = {}; (o.badges || []).forEach(b => S.badges[b] = Date.now()); S.streak = { last: todayStr(), n: o.streak || 1 };
     save(); render(); confetti(); toast('✔ ' + tr('impOk'));
   });
 }
