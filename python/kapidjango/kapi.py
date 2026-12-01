@@ -120,9 +120,19 @@ def reset_engine(fixed_time=True, new_db=True):
 
 
 def write_files(files, root=ROOT):
-    if os.path.isdir(root):
-        shutil.rmtree(root)
+    # Nie usuwamy samego katalogu projektu: to bieżący katalog procesu, a system plików
+    # Pyodide (Emscripten) nie pozwala usunąć katalogu roboczego (OSError: Resource busy).
     os.makedirs(root, exist_ok=True)
+    try:
+        os.chdir(os.path.dirname(root) or '/')
+    except OSError:
+        pass
+    for name in os.listdir(root):
+        p = os.path.join(root, name)
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p)
+        else:
+            os.remove(p)
     for rel, text in files.items():
         p = os.path.join(root, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
