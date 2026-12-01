@@ -1,7 +1,7 @@
 /* ================= KapiPasta - Django ================= */
 const LS = 'djkapi-v1', LST = 'djkapi-teacher-v1';
 const DEF = { onboarded: false, name: '', cls: '', stage: 1, theme: 'informatyk', ide: 'pycharm', mode: null, lang: 'pl', sound: true, unlockedCh: [], grades: null,
-  xp: 0, done: {}, stars: {}, badges: {}, streak: { last: '', n: 0 }, today: { d: '', xp: 0 }, combo: 0, bestCombo: 0, codeRuns: 0, sbRuns: 0, drafts: {}, proofs: {}, time: {}, away: {}, appMs: 0, clip: {}, clipA: { c: 0, p: 0 }, leaves: 0, leaveMs: 0, created: 0, lastSeen: 0 };
+  xp: 0, done: {}, stars: {}, badges: {}, streak: { last: '', n: 0 }, today: { d: '', xp: 0 }, combo: 0, bestCombo: 0, codeRuns: 0, sbRuns: 0, drafts: {}, proofs: {}, time: {}, away: {}, appMs: 0, clip: {}, clipA: { c: 0, p: 0 }, rc: {}, rcA: 0, leaves: 0, leaveMs: 0, created: 0, lastSeen: 0 };
 function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
 let S = Object.assign(JSON.parse(JSON.stringify(DEF)), lsGet(LS) || {});
@@ -117,7 +117,7 @@ document.addEventListener('copy', e => onClip(e, 'c'), true);
 document.addEventListener('cut', e => onClip(e, 'c'), true);
 document.addEventListener('paste', e => onClip(e, 'p'), true);
 // previews in frames (same origin): their copy/paste events do not reach this document, so hook them too
-function clipHookFrame(f) { try { const d = f.contentDocument; if (!d || d.__clipHook) return; d.__clipHook = 1; d.addEventListener('copy', e => onClip(e, 'c'), true); d.addEventListener('cut', e => onClip(e, 'c'), true); d.addEventListener('paste', e => onClip(e, 'p'), true); } catch (e) { /* other origin */ } }
+function clipHookFrame(f) { try { const d = f.contentDocument; if (!d || d.__clipHook) return; d.__clipHook = 1; d.addEventListener('copy', e => onClip(e, 'c'), true); d.addEventListener('cut', e => onClip(e, 'c'), true); d.addEventListener('paste', e => onClip(e, 'p'), true); d.addEventListener('contextmenu', onRc); } catch (e) { /* other origin */ } }
 document.addEventListener('load', e => { if (e.target && e.target.tagName === 'IFRAME') clipHookFrame(e.target); }, true);
 setInterval(() => document.querySelectorAll('iframe').forEach(clipHookFrame), 1000);
 function clipLive() {
@@ -133,6 +133,28 @@ function clipChip() {
   c.textContent = '📋 ' + x.c + ' / ' + x.p; c.style.color = x.p ? 'var(--bad)' : '';
 }
 setInterval(clipChip, 1000);
+/* right mouse button: counted when the browser's own menu opens (copy / paste / inspect…), in the whole app and per task.
+   The app's own context menus (e.g. the window designer) prevent the browser menu and are not counted. */
+const rcOf = id => (S.rc || {})[id] || 0;
+const rcInTasks = () => Object.values(S.rc || {}).reduce((a, n) => a + n, 0);
+function rcHtml() { const t = rcInTasks(); return `${S.rcA || 0}` + (t ? ` <small class="muted">(${tr('clipInTasks')}: ${t})</small>` : ''); }
+function onRc(e) {
+  if (e.defaultPrevented || !S.onboarded || V.view === 'teacher' || (e.target && e.target.closest && e.target.closest('#ov'))) return;
+  S.rcA = (S.rcA || 0) + 1; const t = clipTask(); let n = 0;
+  if (t) { S.rc = S.rc || {}; n = S.rc[t.id] = (S.rc[t.id] || 0) + 1; }
+  save(); rcLive();
+  kapiSay('🖱️ ' + tr('kapiRc', { n: S.rcA }) + (t ? '<br>' + tr('clipTaskNote', { n }) : ''), 'think');
+}
+document.addEventListener('contextmenu', onRc); // bubble phase: the app's own menus have already called preventDefault
+function rcLive() {
+  document.querySelectorAll('[data-cnt=rclick]').forEach(e => { e.innerHTML = rcHtml(); });
+  const sb = document.getElementById('apprc'); if (sb) sb.textContent = '🖱️ ' + (S.rcA || 0);
+  const tm = document.getElementById('tclipchip') || document.getElementById('ttimer') || document.getElementById('tt'); const t = V.view === 'lesson' && V.phase === 'tasks' && typeof curTask === 'function' ? curTask() : null;
+  let c = document.getElementById('trcchip'); if (!tm || !t) return; const n = rcOf(t.id); if (!n) { if (c) c.remove(); return; }
+  if (!c || c.dataset.id !== t.id) { if (c) c.remove(); c = document.createElement('span'); c.id = 'trcchip'; c.className = 'chip'; c.dataset.id = t.id; c.title = tr('rcLive'); tm.parentNode.insertBefore(c, tm.nextSibling); }
+  c.textContent = '🖱️ ' + n;
+}
+setInterval(rcLive, 1000);
 function liveCounters() {
   const set = (sel, txt) => document.querySelectorAll(sel).forEach(e => { e.textContent = txt; });
   set('[data-cnt=leaves]', String(S.leaves || 0)); set('[data-cnt=apptime]', fmtDur(appSecNow()));
@@ -624,6 +646,7 @@ function statusHtml() {
  <span class="it" id="apptime" title="${esc(tr('appTime'))}">🕒 ${fmtDur(appSecNow())}</span>
  <span class="it" id="appleaves" title="${esc(tr('appLeaves'))}">🚪 ${S.leaves || 0}</span>
  <span class="it" id="appclip" title="${esc(tr('clipTip'))}">📋 ${clipAll().c}/${clipAll().p}</span>
+ <span class="it" id="apprc" title="${esc(tr('rcTip'))}">🖱️ ${S.rcA || 0}</span>
  <span class="it">🎯 ${tr('daily')} ${Math.min(S.today.d === todayStr() ? S.today.xp : 0, 50)}/50</span>` : ''}
  <span class="tb-sp"></span><span class="it desk-only rt" title="${tr('rtNote')}">⚙ ${tr('rtReady')}</span><span class="it desk-only">UTF-8</span><span class="it desk-only">LF</span><span class="it desk-only">4 spaces</span><span class="it desk-only">Python 3.12 (venv)</span>
 </div>`;
@@ -689,7 +712,7 @@ ${next ? `<div class="row-btns"><button class="btn pri" data-act="lesson" data-a
  <div class="stat"><div class="l">🔥 ${tr('streak')}</div><div class="v">${S.streak.n}</div></div>
  <div class="stat"><div class="l">🏅 ${tr('badges')}</div><div class="v">${Object.keys(S.badges).length}</div></div>
  <div class="stat" title="${esc(tr('appTimeD'))}"><div class="l">🕒 ${tr('appTime')}</div><div class="v" data-cnt="apptime">${fmtDur(appSecNow())}</div></div>
- <div class="stat" title="${esc(tr('appLeavesD'))}"><div class="l">🚪 ${tr('appLeaves')}</div><div class="v" data-cnt="leaves">${S.leaves || 0}</div></div><div class="stat" title="${esc(tr('clipTip'))}"><div class="l">📋 ${tr('clipCnt')}</div><div class="v" data-cnt="clip">${clipHtml()}</div></div>
+ <div class="stat" title="${esc(tr('appLeavesD'))}"><div class="l">🚪 ${tr('appLeaves')}</div><div class="v" data-cnt="leaves">${S.leaves || 0}</div></div><div class="stat" title="${esc(tr('clipTip'))}"><div class="l">📋 ${tr('clipCnt')}</div><div class="v" data-cnt="clip">${clipHtml()}</div></div><div class="stat" title="${esc(tr('rcTip'))}"><div class="l">🖱️ ${tr('rcCnt')}</div><div class="v" data-cnt="rclick">${rcHtml()}</div></div>
 </div>
 <div class="quick">
  <button class="qk" data-act="go" data-a="sandbox"><span class="e">🏖️</span><span><b>${tr('sandbox')}</b><small>${tr('sandboxD')}</small></span></button>
@@ -861,7 +884,7 @@ function profileView() {
 <h2>📊 ${tr('stats')}</h2><div class="statgrid"><div class="stat"><div class="l">💎 XP</div><div class="v">${S.xp}</div></div><div class="stat"><div class="l">✅ ${tr('tasksDone')}</div><div class="v">${st.okCount}/${total}</div></div>
 <div class="stat"><div class="l">🎯 ${tr('accuracy')}</div><div class="v">${st.okCount ? Math.round(st.first / st.okCount * 100) : 0}%</div></div><div class="stat"><div class="l">🔥 ${tr('bestCombo')}</div><div class="v">${S.bestCombo}</div></div>
 <div class="stat"><div class="l">📅 ${tr('streak')}</div><div class="v">${S.streak.n}</div></div><div class="stat"><div class="l">👀 ${tr('awayCount')}</div><div class="v" data-cnt="away">${Object.values(S.away || {}).reduce((x, a) => x + a.n, 0)}</div></div><div class="stat"><div class="l">⏱ ${tr('timeSpent')}</div><div class="v">${fmtDur(Object.keys(S.done).filter(id => S.done[id].ok).reduce((x, id) => x + taskSec(id), 0))}</div></div><div class="stat"><div class="l">▶ ${tr('codeRuns')}</div><div class="v">${S.codeRuns}</div></div></div>
-<div class="statgrid" style="margin-top:10px"><div class="stat"><div class="l">🕒 ${tr('appTime')}</div><div class="v" data-cnt="apptime">${fmtDur(appSecNow())}</div></div><div class="stat"><div class="l">🚪 ${tr('appLeaves')}</div><div class="v"><span data-cnt="leaves">${S.leaves || 0}</span>${S.leaveMs ? ` <small class="muted">(${fmtDur(S.leaveMs / 1000)})</small>` : ''}</div></div><div class="stat" title="${esc(tr('clipTip'))}"><div class="l">📋 ${tr('clipCnt')}</div><div class="v" data-cnt="clip">${clipHtml()}</div></div></div>
+<div class="statgrid" style="margin-top:10px"><div class="stat"><div class="l">🕒 ${tr('appTime')}</div><div class="v" data-cnt="apptime">${fmtDur(appSecNow())}</div></div><div class="stat"><div class="l">🚪 ${tr('appLeaves')}</div><div class="v"><span data-cnt="leaves">${S.leaves || 0}</span>${S.leaveMs ? ` <small class="muted">(${fmtDur(S.leaveMs / 1000)})</small>` : ''}</div></div><div class="stat" title="${esc(tr('clipTip'))}"><div class="l">📋 ${tr('clipCnt')}</div><div class="v" data-cnt="clip">${clipHtml()}</div></div><div class="stat" title="${esc(tr('rcTip'))}"><div class="l">🖱️ ${tr('rcCnt')}</div><div class="v" data-cnt="rclick">${rcHtml()}</div></div></div>
 <p class="muted" style="font-size:12px">ℹ️ ${tr('awayInfo')}</p><h2>📝 ${tr('chapGrades')}</h2>${S.grades ? `<p class="muted" style="font-size:12px">📝 ${tr('gradesFromCode', { list: [2, 3, 4, 5, 6].map(g => `${g}: ${Math.round(S.grades[g - 1] * 100)}%`).join(' · ') })}</p>` : ''}<div class="grades">${course().map((ch, i) => `<div><span>${chIcon(ch)} ${i + 1}. ${esc(chName(ch))}</span>${chapGradeHtml(ch, true) || '<span class="muted">—</span>'}</div>`).join('')}</div><h2>🏅 ${tr('badges')}</h2><div class="badges">${list.map(b => `<div class="badge ${b.ok ? '' : 'off'}"><div class="bi">${b.ico}</div><b>${esc(b.n)}</b><small>${esc(b.d)}</small></div>`).join('')}</div>
 <div class="row-btns" style="margin-top:18px"><button class="btn pri" data-act="progress">💾 ${tr('progress')}</button><button class=\"btn\" style=\"color:var(--bad)\" data-act=\"resetall\">🗑️ ${tr('resetProg')}</button></div></div>`;
 }
@@ -1094,7 +1117,7 @@ async function zip(b, mode) { const st = mode === 'c' ? new CompressionStream('d
 function payload() {
   const done = {}; for (const id in S.done) { const d = S.done[id]; done[id] = [d.ok ? 1 : 0, d.first ? 1 : 0, d.tries || 0, d.ok ? taskSec(id) : Math.round(((S.time || {})[id] || 0) / 1000), awayOf(id).n, awayOf(id).sec]; }
   const proof = {}; for (const id in (S.proofs || {})) if (S.done[id] && S.done[id].ok) proof[id] = S.proofs[id];
-  return { app: 'djkapi', v: 1, name: S.name, cls: S.cls, stage: S.stage, xp: S.xp, done, stars: S.stars, badges: Object.keys(S.badges), streak: S.streak.n, appt: [Math.round(appSecNow()), S.leaves || 0, Math.round((S.leaveMs || 0) / 1000)], bestCombo: S.bestCombo, codeRuns: S.codeRuns, clip: clipPack(), clipA: [clipAll().c, clipAll().p], proof, created: S.created, ts: Date.now(), lang: S.lang, theme: S.theme, ide: S.ide };
+  return { app: 'djkapi', v: 1, name: S.name, cls: S.cls, stage: S.stage, xp: S.xp, done, stars: S.stars, badges: Object.keys(S.badges), streak: S.streak.n, appt: [Math.round(appSecNow()), S.leaves || 0, Math.round((S.leaveMs || 0) / 1000)], bestCombo: S.bestCombo, codeRuns: S.codeRuns, clip: clipPack(), clipA: [clipAll().c, clipAll().p], rc: Object.fromEntries(Object.entries(S.rc || {}).filter(([, n]) => n)), rcA: S.rcA || 0, proof, created: S.created, ts: Date.now(), lang: S.lang, theme: S.theme, ide: S.ide };
 }
 async function encodeProgress(obj) {
   const json = JSON.stringify(obj); const sum = fnv(SALT + json); let bytes = new TextEncoder().encode(json); let fl = 'p';
@@ -1139,7 +1162,7 @@ async function importStudentText(text) {
   confirmBox(tr('impQ', { name: esc(o.name), xp: o.xp }), () => {
     const done = {}, time = {}, away = {}; for (const id in o.done) { const d = o.done[id]; done[id] = { ok: d[0], first: d[1], tries: d[2] }; if (d[3] !== undefined) { if (d[0]) done[id].sec = d[3]; time[id] = d[3] * 1000; } if (d[4]) away[id] = { n: d[4], ms: (d[5] || 0) * 1000 }; }
     Object.assign(S, { name: o.name, cls: o.cls || '', stage: normStage(o.stage), xp: o.xp, done, stars: o.stars || {}, bestCombo: o.bestCombo || 0, codeRuns: o.codeRuns || 0, onboarded: true });
-    S.proofs = o.proof || {}; S.clip = clipUnpack(o.clip); S.clipA = { c: (o.clipA || [])[0] || 0, p: (o.clipA || [])[1] || 0 }; S.time = time; S.away = away; S.appMs = ((o.appt || [])[0] || 0) * 1000; S.leaves = (o.appt || [])[1] || 0; S.leaveMs = ((o.appt || [])[2] || 0) * 1000; APP.since = 0; S.badges = {}; (o.badges || []).forEach(b => S.badges[b] = Date.now()); S.streak = { last: todayStr(), n: o.streak || 1 };
+    S.proofs = o.proof || {}; S.clip = clipUnpack(o.clip); S.clipA = { c: (o.clipA || [])[0] || 0, p: (o.clipA || [])[1] || 0 }; S.rc = o.rc || {}; S.rcA = o.rcA || 0; S.time = time; S.away = away; S.appMs = ((o.appt || [])[0] || 0) * 1000; S.leaves = (o.appt || [])[1] || 0; S.leaveMs = ((o.appt || [])[2] || 0) * 1000; APP.since = 0; S.badges = {}; (o.badges || []).forEach(b => S.badges[b] = Date.now()); S.streak = { last: todayStr(), n: o.streak || 1 };
     save(); render(); confetti(); toast('✔ ' + tr('impOk'));
   });
 }
