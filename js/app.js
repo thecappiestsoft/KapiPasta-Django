@@ -102,22 +102,38 @@ const clipPack = () => Object.fromEntries(Object.entries(S.clip || {}).filter(([
 const clipUnpack = o => Object.fromEntries(Object.entries(o || {}).map(([k, a]) => [k, { c: a[0] || 0, p: a[1] || 0 }]));
 function clipHtml() { const a = clipAll(), t = clipInTasks(); return `${a.c} / ${a.p ? `<span style="color:var(--bad)">${a.p}</span>` : 0}` + (t.c || t.p ? ` <small class="muted">(${tr('clipInTasks')}: ${t.c} / ${t.p})</small>` : ''); }
 function clipTask() { if (V.view !== 'lesson' || V.phase !== 'tasks' || typeof curTask !== 'function') return null; const t = curTask(); return t && !(S.done[t.id] && S.done[t.id].ok) ? t : null; }
-function onClip(e, kind) {
-  if (CLIP_SELF || !S.onboarded || V.view === 'teacher' || (e.target && e.target.closest && e.target.closest('#ov'))) return;
-  const a = clipAll(); a[kind]++;
-  const t = clipTask(); let x = null;
-  if (t) { S.clip = S.clip || {}; x = S.clip[t.id] || (S.clip[t.id] = { c: 0, p: 0 }); x[kind]++; }
-  save(); clipLive();
-  let msg = tr(kind === 'p' ? 'kapiPaste' : 'kapiCopy', { n: a[kind] });
-  if (x) msg += '<br>' + tr('clipTaskNote', { n: x[kind] });
-  if (kind === 'p') msg += '<br>' + tr('clipTry');
-  kapiSay('📋 ' + msg, 'think');
+/* Only text copied OUTSIDE the app counts. The browser cannot read the clipboard while the student is away, so the app
+   remembers what was copied inside it (Ctrl+C / Ctrl+X / mouse / its own copy buttons); a paste of anything else
+   is text brought in from outside: a new text = one copy from outside, every such paste = one paste. */
+const clipNorm = s => String(s || '').replace(/\s+/g, ' ').trim();
+function clipHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+function clipRemember(txt) { const n = clipNorm(txt).slice(0, 4000); if (!n) return; S.clipIn = (S.clipIn || []).filter(x => x !== n); S.clipIn.push(n); while (S.clipIn.length > 40) S.clipIn.shift(); save(); }
+function copiedText(e) {
+  const d = (e.target && e.target.ownerDocument) || document; const a = d.activeElement;
+  try { if (a && /^(TEXTAREA|INPUT)$/.test(a.tagName) && a.selectionEnd > a.selectionStart) return a.value.slice(a.selectionStart, a.selectionEnd); } catch (x) { /* input without selection */ }
+  const sel = d.getSelection && d.getSelection(); return sel ? sel.toString() : '';
 }
-document.addEventListener('copy', e => onClip(e, 'c'), true);
-document.addEventListener('cut', e => onClip(e, 'c'), true);
-document.addEventListener('paste', e => onClip(e, 'p'), true);
+const onCopyIn = e => clipRemember(copiedText(e));                                   // before the editors handle it
+const onCopyInLate = e => { try { const t = e.clipboardData && e.clipboardData.getData('text/plain'); if (t) clipRemember(t); } catch (x) { /* no data */ } }; // what the editor put there
+const fromInside = txt => { const n = clipNorm(txt); return !n || (S.clipIn || []).some(x => x === n || x.includes(n)); };
+function onPaste(e) {
+  if (CLIP_SELF || !S.onboarded || V.view === 'teacher' || (e.target && e.target.closest && e.target.closest('#ov'))) return;
+  let txt = ''; try { txt = e.clipboardData.getData('text/plain'); } catch (x) { /* no data */ }
+  if (fromInside(txt)) return;                                                          // copied inside the app – not counted
+  const h = clipHash(clipNorm(txt)); const isNew = !(S.clipOut || []).includes(h);
+  if (isNew) { S.clipOut = (S.clipOut || []).concat(h).slice(-200); }
+  const a = clipAll(); if (isNew) a.c++; a.p++;
+  const t = clipTask(); let x = null;
+  if (t) { S.clip = S.clip || {}; x = S.clip[t.id] || (S.clip[t.id] = { c: 0, p: 0 }); if (isNew) x.c++; x.p++; }
+  save(); clipLive();
+  let msg = tr('kapiPaste', { n: a.p });
+  if (x) msg += '<br>' + tr('clipTaskNote', { n: x.p });
+  kapiSay('📋 ' + msg + '<br>' + tr('clipTry'), 'think');
+}
+const clipListen = d => { d.addEventListener('copy', onCopyIn, true); d.addEventListener('cut', onCopyIn, true); d.addEventListener('copy', onCopyInLate); d.addEventListener('cut', onCopyInLate); d.addEventListener('paste', onPaste, true); };
+clipListen(document);
 // previews in frames (same origin): their copy/paste events do not reach this document, so hook them too
-function clipHookFrame(f) { try { const d = f.contentDocument; if (!d || d.__clipHook) return; d.__clipHook = 1; d.addEventListener('copy', e => onClip(e, 'c'), true); d.addEventListener('cut', e => onClip(e, 'c'), true); d.addEventListener('paste', e => onClip(e, 'p'), true); d.addEventListener('contextmenu', onRc); } catch (e) { /* other origin */ } }
+function clipHookFrame(f) { try { const d = f.contentDocument; if (!d || d.__clipHook) return; d.__clipHook = 1; clipListen(d); d.addEventListener('contextmenu', onRc); } catch (e) { /* other origin */ } }
 document.addEventListener('load', e => { if (e.target && e.target.tagName === 'IFRAME') clipHookFrame(e.target); }, true);
 setInterval(() => document.querySelectorAll('iframe').forEach(clipHookFrame), 1000);
 function clipLive() {
@@ -1166,7 +1182,7 @@ ${canSave() ? '' : `<p class="muted" style="font-size:12px">${tr('dlNo')}</p>`}<
 <h3 style="margin-top:18px">🗑️ ${tr('resetProg')}</h3><p class="muted">${tr('resetD')}</p><div class="row-btns"><button class="btn" style="color:var(--bad)" data-act="resetall">🗑️ ${tr('resetProg')}</button></div></div>`);
 }
 async function downloadProgress() { if (!canSave()) return; try { await saveFile(fileName(), window._PF); toast('✔ ' + tr('saved')); } catch (e) { if (e && (e.code === 'unavailable' || e.code === 'not_granted')) { DL = null; progressModal(); } } }
-function copyText(s) { const done = () => toast('📋 ' + tr('copied')); try { navigator.clipboard.writeText(s).then(done, () => fallbackCopy(s)); } catch (e) { fallbackCopy(s); } }
+function copyText(s) { clipRemember(s); const done = () => toast('📋 ' + tr('copied')); try { navigator.clipboard.writeText(s).then(done, () => fallbackCopy(s)); } catch (e) { fallbackCopy(s); } }
 function fallbackCopy(s) { const ta = document.createElement('textarea'); ta.value = s; document.body.appendChild(ta); ta.select(); try { clipSelf(() => document.execCommand('copy')); toast('📋 ' + tr('copied')); } catch (e) { } ta.remove(); }
 async function importStudentText(text) {
   let o; try { o = await decodeProgress(text); } catch (e) { toast('⚠️ ' + tr('badCode')); return; }
