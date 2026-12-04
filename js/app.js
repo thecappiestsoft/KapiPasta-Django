@@ -800,7 +800,7 @@ function taskView(t, ts) {
     h += `<div class="code"><div class="code-head">${fileIco(fn)} <span>${esc(fn)}</span></div><div class="code-body"><div class="gutter">${lines.map((_, i) => `<div>${i + 1}</div>`).join('')}</div><div class="lines">${lines.map(l => `<div class="ln">${l || ' '}</div>`).join('')}</div></div></div>`;
     if (!A.right) h += `<div class="row-btns"><button class="btn pri" data-act="checkfill">${tr('check')}</button>${(S.done[t.id] && S.done[t.id].tries >= 2) ? `<button class="btn ghost" data-act="revealfill">${tr('showAns')}</button>` : ''}</div>`;
   } else if (t.t === 'bug') {
-    if (t.err) h += `<div class="pybox e">${/^(SyntaxError|IndentationError|TabError)/.test(t.err) ? tr('compTalks') : t.kind === 'dj' ? tr('djTalks') : tr('exTalks')}<br><code>${esc(t.err)}</code></div>`;
+    if (t.err) h += `<div class="pybox e">${/^(SyntaxError|IndentationError|TabError)/.test(t.err) ? tr('compTalks') : t.kind === 'dj' ? tr('djTalks') : tr('exTalks')}<br><code>${esc(noLine(t.err))}</code></div>`;
     else h += `<div class="pybox l">${tr('logicBug')}${t.got !== undefined && t.got !== '' ? `<br>${isUiTask(t) ? tr('shows') : tr('prints')} <code>${esc(t.got).replace(/\n/g, ' ⏎ ')}</code>` : ''}${t.expect !== undefined ? '' : ''}</div>`;
     h += `<div class="muted" style="font-size:13px">${tr('clickLine')}</div>`;
     const bf = typeof t.code === 'string' ? (t.file || displayName(t)) : (t.file || Object.keys(t.code)[0]);
@@ -1039,6 +1039,17 @@ document.addEventListener('keydown', e => {
 });
 let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(save, 500); };
 function insertAt(ed, s) { const a = ed.selectionStart, b = ed.selectionEnd; ed.setRangeText(s, a, b, 'end'); ed.dispatchEvent(new Event('input', { bubbles: true })); ed.focus(); }
+/* "find the bug" tasks: the student has to find the line, so the error shown must not give it away */
+const noLine = s => String(s)
+  .replace(/^[\w./-]+:\d+:\d+\s*\n/, '')                    // App.jsx:6:5 ⏎ SyntaxError…
+  .replace(/\n\s*at [^\n]*/g, '')                            // stack: at App (App.jsx:2:14)
+  .replace(/([\w./-]+\.[jt]sx?)\(\d+,\d+\)/g, '$1')           // index.ts(2,37): error TS…
+  .replace(/\s*\(([\w./-]+), line \d+\)/g, ' ($1)')           // (views.py, line 8)
+  .replace(/\s*\(detected at line \d+\)/g, '')
+  .replace(/\s*\(line \d+ column \d+\)/g, '')
+  .replace(/\s+at position \d+/g, '')
+  .replace(/\s+on line \d+/g, '')
+  .replace(/,?\s*\bline \d+/gi, '');
 function curTask() { if (V.view !== 'lesson') return null; return stageTasks(course()[V.ci].lessons[V.li])[V.ti]; }
 function scrollToTask() { const t = document.querySelector('.task'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function afterRender() {
