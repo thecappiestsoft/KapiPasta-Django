@@ -639,7 +639,7 @@ function frame(inner) {
   const kapi = ob ? `<aside class="kapi-panel"><div class="pane-title"><span><i class="cpy"></i> Kapi Assistant</span></div><div class="kp-body" id="kp">${kapiInner()}</div></aside>` : '';
   const main = `<div class="main-col">${ob ? tabsHtml() : ''}<div class="editor-scroll">${inner}</div></div>`;
   let ws;
-  if (S.ide === 'pycharm') ws = `<div class="workspace">${main}${ob ? `<div class="vs-right">${tree}${kapi}</div>` : ''}</div>`;
+  if (S.ide === 'pycharm') ws = `<div class="workspace">${tree}${main}${kapi}</div>`;
   else ws = `<div class="workspace">${ob ? `<nav class="stripe">
   <button class="${V.view === 'welcome' || V.view === 'lesson' ? 'on' : ''}" data-act="go" data-a="welcome" title="${tr('explorer')}">📄</button>
   <button class="${V.view === 'sandbox' ? 'on' : ''}" data-act="go" data-a="sandbox" title="${tr('sandbox')}">🏖️</button>
