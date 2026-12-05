@@ -19,10 +19,20 @@ function sidePanel() { return document.querySelector('.vs-right') || (document.q
 function applySide() {
   const p = sidePanel(); if (!p) return;
   p.classList.add('kp-side'); p.classList.toggle('kp-collapsed', !UI.side);
-  const r = p.getBoundingClientRect(); const left = r.left + r.width / 2 < window.innerWidth / 2;
-  p.classList.toggle('kp-left', left);
-  let w = p.querySelector(':scope > .kp-wing');
-  if (!w) { w = document.createElement('button'); w.className = 'kp-wing'; w.type = 'button'; p.prepend(w); w.addEventListener('click', e => { e.stopPropagation(); toggleSide(); }); }
+  const r = p.getBoundingClientRect(); const left = !r.width ? !p.parentElement.querySelector('.main-col') || p.compareDocumentPosition(p.parentElement.querySelector('.main-col')) & 4 : r.left + r.width / 2 < window.innerWidth / 2;
+  p.classList.toggle('kp-left', !!left);
+  // szyna ze skrzydełkiem stoi OBOK panelu (nie w środku), żeby nie wpływać na jego przewijanie
+  let rail = left ? p.nextElementSibling : p.previousElementSibling;
+  if (!rail || !rail.classList.contains('kp-rail')) {
+    document.querySelectorAll('.kp-rail').forEach(x => x.remove());
+    rail = document.createElement('div'); rail.className = 'kp-rail';
+    rail.innerHTML = '<button type="button" class="kp-wing"></button>';
+    rail.firstChild.addEventListener('click', e => { e.stopPropagation(); toggleSide(); });
+    rail.firstChild.addEventListener('mousedown', e => e.preventDefault()); // bez zaznaczania tekstu przy szybkim klikaniu
+    if (left) p.after(rail); else p.before(rail);
+  }
+  rail.classList.toggle('kp-left', !!left); rail.classList.toggle('kp-collapsed', !UI.side);
+  const w = rail.firstChild;
   const arrow = left ? (UI.side ? '◀' : '▶') : (UI.side ? '▶' : '◀');
   w.innerHTML = `<span class="kw-ar">${arrow}</span><span class="kw-tx">${UI.side ? T('Schowaj', 'Hide') : '📚 ' + T('Tematy', 'Topics')}</span>`;
   w.title = (UI.side ? T('Schowaj panel z tematami', 'Hide the topics panel') : T('Pokaż panel z tematami', 'Show the topics panel')) + ' (Ctrl+B)';
@@ -68,7 +78,7 @@ function helpModal() {
 function enhance() { try { applySide(); labelIcons(); buildMenu(); } catch (e) { console.warn('ui2', e); } }
 if (typeof window.afterRender === 'function') { const _ar = window.afterRender; window.afterRender = function () { const r = _ar.apply(this, arguments); enhance(); return r; }; }
 else document.addEventListener('DOMContentLoaded', enhance);
-new MutationObserver(() => { if ((sidePanel() && !sidePanel().querySelector(':scope > .kp-wing')) || (has('.titlebar .menubar, header.toolbar .menubar') && !has('.menubar.kp-menu')) || (has('header.toolbar .tb-proj') && !has('.menubar.kp-menu')) || (has('.vstool .tb-btn[title]') && !has('.vstool .kp-lab .tb-lbl'))) enhance(); }).observe(document.documentElement, { childList: true, subtree: true });
+new MutationObserver(() => { if ((sidePanel() && !has('.kp-rail')) || (has('.titlebar .menubar, header.toolbar .menubar') && !has('.menubar.kp-menu')) || (has('header.toolbar .tb-proj') && !has('.menubar.kp-menu')) || (has('.vstool .tb-btn[title]') && !has('.vstool .kp-lab .tb-lbl'))) enhance(); }).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B') && !(e.target && e.target.id === 'ed')) { e.preventDefault(); toggleSide(); } });
 window.KP_UI = { toggleSide, enhance };
 if (document.readyState !== 'loading') enhance(); else document.addEventListener('DOMContentLoaded', enhance);
